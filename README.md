@@ -1,15 +1,17 @@
 # Syscall & DTrace X-Ray (OpenIndiana)
 
-An interactive system call tracing and visualization tool built for **OpenIndiana (illumos)** as part of the Operating Systems Major Assignment. The application executes a compiled POSIX C workload and uses OpenIndiana's native **DTrace** dynamic tracing framework to monitor and visualize kernel-level system calls in real time.
+An interactive system call profiler and visualizer built for **OpenIndiana (illumos)** as part of the Operating Systems Major Assignment. The application executes either a custom POSIX C workload or native OpenIndiana system utilities under **DTrace**, capturing real-time invocation counts and kernel-mode execution latency (`µs`) across parent and forked child processes.
 
 ## Repository Structure
 
-* `syscall_target.c` — Target workload written in C using standard POSIX APIs (`fork`, `open`, `write`, `lseek`, `read`, `close`, `malloc`, `free`, `unlink`, `waitpid`). It spawns a child process and performs iterative temporary file I/O and dynamic heap allocations.
-* `xray_gui.py` — Python 3 + Tkinter graphical frontend that invokes `dtrace` with `progenyof($target)` filtering to capture cumulative system call counts (`open()`, `read()`, `write()`, `mmap()`, `brk()`) from both parent and child processes, rendering the results as a live bar chart.
+* `syscall_target.c` — Multi-process POSIX C workload (`fork`, `open`, `write`, `lseek`, `read`, `close`, `unlink`, `malloc`, `free`, `mmap`, `munmap`, `waitpid`) supporting two selectable execution profiles:
+  * `io` — Iterative temporary file I/O workload across parent and child processes.
+  * `mem` — Iterative heap (`malloc`/`free`) and anonymous virtual memory (`mmap`/`munmap`) workload.
+* `xray_gui.py` — Python 3 + Tkinter graphical frontend embedding a dynamic `dtrace` script (`syscall:::entry`, `syscall:::return`, filtered via `progenyof($target)`). Displays traced PIDs, total calls, cumulative kernel time, and a live Top 8 horizontal bar chart toggleable between **Syscall Count** and **Kernel Time (`us`)**.
 
 ## Prerequisites (OpenIndiana Hipster)
 
-Install the required compiler, system headers, and Tkinter GUI library via IPS (`pkg`):
+Install the required compiler, system headers, Git client, and Tkinter library via IPS (`pkg`):
 
 ```bash
 sudo pkg refresh --full
@@ -20,31 +22,30 @@ sudo pkg install git gcc-13 system/header tkinter-39
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/tinq1907/Major_Assignment_OS.git ~/xray_app
+   git clone https://github.com/tinq1907/BTL.git ~/xray_app
    cd ~/xray_app
    ```
 
-2. **Compile the C target workload:**
+2. **Compile and validate the C workload:**
    ```bash
    gcc -Wall -O2 syscall_target.c -o syscall_target
+   ./syscall_target io
    ```
 
-3. **Run the DTrace X-Ray GUI (requires superuser privileges for DTrace kernel probes):**
+3. **Launch the DTrace X-Ray GUI (requires superuser privileges for kernel probes):**
    ```bash
    sudo python3 xray_gui.py
    ```
 
-4. Click **Run & Trace** in the application window to execute `syscall_target` and inspect the recorded system call distribution.
+4. Select a preset (`syscall_target io`, `syscall_target mem`, or `/usr/sbin/zfs list`) or enter any custom command, then click **Run & Trace**. Toggle between **Syscall Count** and **Kernel Time (us)** to inspect call frequency versus kernel execution latency.
 
-## Expected Output (`Status: Finished (rc=0)`)
+## Sample Profiling Results (`Status: Finished (rc=0)`)
 
-| System Call | Expected Count | Description |
-| :--- | :---: | :--- |
-| `open()` | 10 | 5 file-open iterations × 2 processes (parent + forked child) |
-| `read()` | 10 | 5 file-read iterations × 2 processes |
-| `write()` | 11 | 10 temporary file writes + 1 final `stdout` message |
-| `mmap()` | 1 | Virtual memory mapping during binary/library setup |
-| `brk()` | 22 | Heap segment expansions triggered by `malloc()` allocations |
+| Workload / Command | Traced PIDs | Total Calls | Kernel Time | Key Observations |
+| :--- | :---: | :---: | :---: | :--- |
+| `syscall_target io` | 2 (Parent + Child) | 139 | ~656.9 ms | `write()` (17), `open()`/`read()`/`lseek()`/`close()`/`unlink()` (16 each) |
+| `syscall_target mem` | 2 (Parent + Child) | 104 | ~707.1 ms | `brk()` (34), `mmap()` (17), `munmap()` (16) dominate heap & VM activity |
+| `/usr/sbin/zfs list` | 1 (Single Process) | 193 | ~3.0 ms | `lwp_cond_broadcast()` leads count (51); `ioctl()` dominates latency (~2,146 `µs`) |
 
 ## Group Information
 
